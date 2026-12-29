@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>IT Support Agent</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #161a20; --border: #252b34; --text: #e6e9ee; --muted: #8b95a3;
+    --accent: #3b82f6; --ok: #22c55e; --bad: #ef4444; --user: #1e3a5f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text);
+         display: grid; grid-template-columns: 1fr 340px; height: 100vh; }
+  main { display: flex; flex-direction: column; min-width: 0; }
+  header { padding: 14px 22px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header small { color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+  #chat { flex: 1; overflow-y: auto; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+  .msg { max-width: 860px; width: fit-content; padding: 10px 14px; border-radius: 12px; overflow-x: auto; }
+  .msg.user { align-self: flex-end; background: var(--user); white-space: pre-wrap; }
+  .msg.assistant { background: var(--panel); border: 1px solid var(--border); }
+  .msg.error { border-color: var(--bad); color: #fca5a5; }
+  .msg p { margin: 0 0 8px; } .msg p:last-child { margin: 0; }
+  .msg table { border-collapse: collapse; margin: 8px 0; font-size: 13.5px; }
+  .msg th, .msg td { border: 1px solid var(--border); padding: 4px 9px; text-align: left; }
+  .msg th { background: #1d232b; }
+  .msg code { background: #0b0e12; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .msg pre { background: #0b0e12; padding: 10px; border-radius: 8px; overflow-x: auto; }
+  .msg a { color: #93c5fd; }
+  details.tool { font-size: 12.5px; color: var(--muted); margin: 2px 0 8px; }
+  details.tool summary { cursor: pointer; }
+  details.tool pre { white-space: pre-wrap; max-height: 260px; overflow: auto; font-size: 12px; }
+  .typing::after { content: "▍"; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  form#send { display: flex; gap: 10px; padding: 16px 22px; border-top: 1px solid var(--border); }
+  textarea, input { width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+             border-radius: 10px; padding: 10px 12px; font: inherit; resize: none; }
+  textarea:focus, input:focus { outline: none; border-color: var(--accent); }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 0 18px;
+           font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.sec { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 7px 12px;
+               font-weight: 400; text-align: left; border-radius: 8px; }
+  button.sec:hover { border-color: var(--accent); }
+  aside { border-left: 1px solid var(--border); background: var(--panel); padding: 18px; overflow-y: auto;
+          display: flex; flex-direction: column; gap: 22px; }
+  aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
+  .list { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+  .source { display: flex; justify-content: space-between; gap: 8px; }
+  .source span:last-child { color: var(--muted); text-align: right; }
+  .hint { font-size: 12.5px; color: var(--muted); }
+  #teach { display: flex; flex-direction: column; gap: 8px; }
+  #teach button { padding: 9px; }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; } aside { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="dot" id="statusDot"></span>
+    <h1>IT Support Agent</h1>
+    <small id="model"></small>
+    <button class="sec" style="margin-left:auto" onclick="newChat()">New chat</button>
+  </header>
+  <div id="chat"></div>
+  <form id="send">
+    <textarea id="input" rows="2" placeholder="Ask something... (Enter sends, Shift+Enter breaks the line)"></textarea>
+    <button id="sendButton">Send</button>
+  </form>
+</main>
+
+<aside>
+  <section>
+    <h2>Data sources</h2>
+    <div class="list" id="sources">loading...</div>
+  </section>
+
+  <section>
+    <h2>Example questions</h2>
+    <div class="list" id="examples"></div>
+  </section>
+
+  <section>
+    <h2>Teach something new</h2>
+    <form id="teach">
+      <input id="subject" placeholder="Subject (e.g. HR printer)">
+      <textarea id="information" rows="4" placeholder="Information (e.g. The HR printer is a Brother L5652, IP 10.0.20.11, toner TN-3472.)"></textarea>
+      <button>Save</button>
+      <div class="hint" id="teachResult"></div>
+    </form>
+    <p class="hint">You can also teach in the chat (<i>"remember that the support extension is 2010"</i>)
+      or add .md/.txt files to the <b>knowledge</b> folder. Do not store passwords.</p>
+  </section>
+</aside>
+
+<script>
+const EXAMPLES = [
+  "What is the IP of FIN-PC03?",
+  "Who is using the IP 10.0.5.20?",
+  "List the devices of the Finance department",
+  "Give me 5 free IPs in 10.0.5",
+  "Who has AutoCAD installed?",
+  "Which computers have not contacted OCS for 30 days?",
+  "How do I add a network printer?",
+];
+let conversation = [];
+const $ = (id) => document.getElementById(id);
+
+// ---------- simple markdown (tables, lists, code, bold, links)
+function esc(s) { return s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function inline(s) {
+  return esc(s)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>")
+    .replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, "$1<i>$2</i>")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+}
+function markdown(md) {
+  const lines = md.split("\n"), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.startsWith("```")) {
+      const block = [];
+      while (++i < lines.length && !lines[i].startsWith("```")) block.push(lines[i]);
+      out.push("<pre><code>" + esc(block.join("\n")) + "</code></pre>");
+    } else if (/^\s*\|.*\|\s*$/.test(l)) {
+      const tab = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) tab.push(lines[i++]);
+      i--;
+      const cel = (r) => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+      const sep = tab.length > 1 && /^[\s|:-]+$/.test(tab[1]);
+      let h = "<table>";
+      if (sep) h += "<tr>" + cel(tab[0]).map(c => "<th>" + inline(c) + "</th>").join("") + "</tr>";
+      for (const r of tab.slice(sep ? 2 : 0)) h += "<tr>" + cel(r).map(c => "<td>" + inline(c) + "</td>").join("") + "</tr>";
+      out.push(h + "</table>");
+    } else if (/^\s*([-*]|\d+\.)\s+/.test(l)) {
+      const ordered = /^\s*\d+\./.test(l), items = [];
+      while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, ""));
+      i--;
+      const tag = ordered ? "ol" : "ul";
+      out.push(`<${tag}>` + items.map(t => "<li>" + inline(t) + "</li>").join("") + `</${tag}>`);
+    } else if (/^#{1,4}\s/.test(l)) {
+      out.push("<p><b>" + inline(l.replace(/^#+\s/, "")) + "</b></p>");
+    } else if (l.trim()) {
+      out.push("<p>" + inline(l) + "</p>");
+    }
+  }
+  return out.join("");
+}
+
+// ---------- chat
+function bubble(role) {
+  const d = document.createElement("div");
+  d.className = "msg " + role;
+  $("chat").appendChild(d);
+  return d;
+}
+function scrollDown() { const c = $("chat"); c.scrollTop = c.scrollHeight; }
+
+async function send(text) {
+  text = text.trim();
+  if (!text) return;
+  $("input").value = "";
+  $("sendButton").disabled = true;
+  bubble("user").textContent = text;
+  conversation.push({ role: "user", content: text });
+
+  const box = bubble("assistant typing");
+  const toolDiv = document.createElement("div"), textDiv = document.createElement("div");
+  box.append(toolDiv, textDiv);
+  let answer = "", lastTool = null;
+  scrollDown();
+
+  try {
+    const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+                                         body: JSON.stringify({ messages: conversation }) });
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += dec.decode(value, { stream: true });
+      let n;
+      while ((n = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, n); buffer = buffer.slice(n + 1);
+        if (!line.trim()) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === "text") {
+          answer += ev.data;
+          textDiv.innerHTML = markdown(answer);
+        } else if (ev.type === "tool") {
+          lastTool = document.createElement("details");
+          lastTool.className = "tool";
+          const args = Object.entries(ev.data.args || {}).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ");
+          lastTool.innerHTML = `<summary>🔧 ${esc(ev.data.name)}(${esc(args)})</summary>`;
+          toolDiv.appendChild(lastTool);
+          answer = ""; // text before a tool call is not the final answer
+          textDiv.innerHTML = "";
+        } else if (ev.type === "result" && lastTool) {
+          lastTool.insertAdjacentHTML("beforeend", "<pre>" + esc(ev.data.result) + "</pre>");
+        } else if (ev.type === "error") {
+          box.classList.add("error");
+          answer += "\n\n**Error:** " + ev.data;
+          textDiv.innerHTML = markdown(answer);
+        }
+        scrollDown();
+      }
+    }
+  } catch (e) {
+    box.classList.add("error");
+    textDiv.textContent = "Could not reach the agent: " + e;
+  }
+  box.classList.remove("typing");
+  if (answer.trim()) conversation.push({ role: "assistant", content: answer });
+  $("sendButton").disabled = false;
+  $("input").focus();
+}
+
+function newChat() { conversation = []; $("chat").innerHTML = ""; welcome(); }
+function welcome() {
+  bubble("assistant").innerHTML = markdown(
+    "Hi! I am the **IT Support Agent**. I search the IP spreadsheet, OCS Inventory and the knowledge base. " +
+    "Try asking: *what is the IP of computer X?* or *who has AutoCAD installed?*");
+}
+
+$("send").onsubmit = (e) => { e.preventDefault(); send($("input").value); };
+$("input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!$("sendButton").disabled) send($("input").value); }
+});
+
+// ---------- side panel
+for (const ex of EXAMPLES) {
+  const b = document.createElement("button");
+  b.className = "sec"; b.textContent = ex; b.type = "button";
+  b.onclick = () => send(ex);
+  $("examples").appendChild(b);
+}
+
+$("teach").onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await fetch("/api/learn", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ subject: $("subject").value, information: $("information").value }) });
+  const j = await r.json();
+  $("teachResult").textContent = j.ok || j.error;
+  if (j.ok) { $("subject").value = ""; $("information").value = ""; loadStatus(); }
+};
+
+async function loadStatus() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    const ollamaOk = s.ollama.startsWith("ok");
+    $("statusDot").className = "dot " + (ollamaOk ? "ok" : "bad");
+    $("model").textContent = s.model;
+    const items = [["Ollama", s.ollama]];
+    for (const p of s.spreadsheets) items.push(["📄 " + p.file, p.rows + " rows"]);
+    if (!s.spreadsheets.length) items.push(["Spreadsheets", "none"]);
+    for (const [file, error] of Object.entries(s.spreadsheet_errors)) items.push(["⚠️ " + file.split(/[\\/]/).pop(), error]);
+    items.push(["OCS Inventory", s.ocs === "mysql" ? "MySQL" : "not configured"]);
+    items.push(["Knowledge base", `${s.knowledge.files} files, ${s.knowledge.excerpts} excerpts`]);
+    $("sources").innerHTML = items.map(([a, b]) => `<div class="source"><span>${esc(a)}</span><span>${esc(b)}</span></div>`).join("");
+  } catch { $("statusDot").className = "dot bad"; }
+}
+welcome();
+loadStatus();
+setInterval(loadStatus, 30000);
+</script>
+</body>
+</html>

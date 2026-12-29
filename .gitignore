@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+config.ini
+# company data: only the examples are versioned
+data/*
+!data/EXAMPLE-ips.xlsx
+knowledge/**/*.md
+knowledge/**/*.txt
+!knowledge/EXAMPLE-it.md
+!knowledge/issues/_TEMPLATE.md
+!knowledge/issues/EXAMPLE-common-issues.md
